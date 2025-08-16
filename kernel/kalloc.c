@@ -80,3 +80,23 @@ kalloc(void)
     memset((char*)r, 5, PGSIZE); // fill with junk
   return (void*)r;
 }
+
+/*
+ * 依据对上述代码的观察
+ * kalloc.c整体的功能是将free memory以页（PGSIZE）为单位分块
+ * 将页以链表的形式管理起来且只分配不回收
+ * 要得到剩余的空闲内存大小只要遍历链表即可
+ */
+uint64 
+kfreemem(void)
+{
+  uint64 cnt = 0;
+  struct run *r = kmem.freelist;
+
+  while(r) {
+    cnt++;
+    r = r->next;
+  }
+
+  return cnt * PGSIZE;
+}

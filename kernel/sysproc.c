@@ -5,6 +5,7 @@
 #include "memlayout.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "sysinfo.h"
 
 uint64
 sys_exit(void)
@@ -55,8 +56,6 @@ sys_sleep(void)
   uint ticks0;
 
   argint(0, &n);
-  if(n < 0)
-    n = 0;
   acquire(&tickslock);
   ticks0 = ticks;
   while(ticks - ticks0 < n){
@@ -90,4 +89,39 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+// new System call tracing
+uint64
+sys_trace(void)
+{
+  int mask;
+
+  argint(0, &mask);
+  myproc()->tracemask = mask;
+  return 0;
+}
+
+// new System call Sysinfo
+/*
+ * The system call takes one argument: a pointer to a struct sysinfo (see kernel/sysinfo.h). 
+ * The kernel should fill out the fields of this struct: 
+ * the freemem field should be set to the number of bytes of free memory
+ * and the nproc field should be set to the number of processes whose state is not UNUSED.
+ */
+uint64
+sys_sysinfo(void)
+{
+  uint64 sysinfo_p;
+  struct proc *p = myproc();
+  struct sysinfo si;
+
+  si.freemem = kfreemem();
+  si.nproc   = notunused();
+
+  argaddr(0, &sysinfo_p); // 指向struct sysinfo结构的虚拟地址
+  if(copyout(p->pagetable, sysinfo_p, (char *)&si, sizeof(si)) < 0)
+    return -1;
+  
+  return 0;
 }
