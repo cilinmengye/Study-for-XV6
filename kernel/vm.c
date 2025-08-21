@@ -93,7 +93,7 @@ walk(pagetable_t pagetable, uint64 va, int alloc)
     if(*pte & PTE_V) {
       pagetable = (pagetable_t)PTE2PA(*pte);
     } else {
-      if(!alloc || (pagetable = (pde_t*)kalloc()) == 0)
+      if(!alloc || (pagetable = (pde_t*)kalloc()) == 0) // 这行代码看起来有点诡异，但是只要把变量pagetable一直看做是下一级页表的物理地址即可理解
         return 0;
       memset(pagetable, 0, PGSIZE);
       *pte = PA2PTE(pagetable) | PTE_V;
@@ -436,4 +436,32 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
   } else {
     return -1;
   }
+}
+
+static void 
+vmprint_deep(int deep, pagetable_t pagetable)
+{
+  if (deep > 3) return ;
+
+  for(int i = 0; i < 512; i++) {
+    pte_t pte = pagetable[i];
+    if (pte & PTE_V) {  // PTE 有效即打印
+      for (int j = 0; j < deep; j++) {
+        printf("..");
+        if (j + 1 != deep) printf(" ");
+      }
+      printf("%d: pte %p pa %p\n", i, pte, PTE2PA(pte));
+
+      pagetable_t child = (pagetable_t)PTE2PA(pte);
+      vmprint_deep(deep + 1, child);
+    }
+  }
+}
+
+void 
+vmprint(pagetable_t pagetable)
+{
+  printf("page table %p\n", pagetable);
+  
+  vmprint_deep(1, pagetable);
 }
