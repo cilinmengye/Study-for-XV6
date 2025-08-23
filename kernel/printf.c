@@ -133,3 +133,32 @@ printfinit(void)
   initlock(&pr.lock, "pr");
   pr.locking = 1;
 }
+
+
+void 
+deep_backtrace(uint64 fp)
+{
+  struct proc *p = myproc();
+
+  if (PGROUNDDOWN(fp) != PGROUNDDOWN(p->kstack)) 
+    return ;
+ 
+  uint64 ret, now_fp; 
+
+  // 调用者返回地址
+  ret = *(uint64 *)(fp - 8);
+  printf("%p\n", (uint64 *)ret);
+  // 调用者帧指针
+  now_fp = *(uint64 *)(fp - 16);
+
+  deep_backtrace(now_fp);
+}
+
+void
+backtrace()
+{
+  printf("backtrace\n");
+  // 需要先得到当前fp的值
+  uint64 now_fp = r_fp();
+  deep_backtrace(now_fp);
+}

@@ -104,4 +104,9 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+
+  // Labs: trap
+  int maxTick;                 // 触发阈值
+  int tickCnt;                 // 计数器
+  uint64 alarmHandler;         // 处理函数
 };

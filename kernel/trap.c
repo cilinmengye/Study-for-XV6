@@ -67,6 +67,24 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
+    // Labs: trap
+    // give up the CPU if this is a timer interrupt.
+    if (p->maxTick != 0 && which_dev == 2 && myproc() != 0 && myproc()->state == RUNNING) {
+      // You'll need to keep track of how many ticks have passed since the last call 
+      // (or are left until the next call) to a process's alarm handler;
+      p->tickCnt = p->tickCnt + 1;
+      if (p->tickCnt == p->maxTick) {
+        p->context.ra = p->trapframe->epc;
+        p->context.s0 = p->trapframe->s0; p->context.s1 = p->trapframe->s1;
+        p->context.s2 = p->trapframe->s2; p->context.s3 = p->trapframe->s3;
+        p->context.s4 = p->trapframe->s4; p->context.s5 = p->trapframe->s5;
+        p->context.s6 = p->trapframe->s6; p->context.s7 = p->trapframe->s7;
+        p->context.s8 = p->trapframe->s8; p->context.s9 = p->trapframe->s9;
+        p->context.s10 = p->trapframe->s10; p->context.s11 = p->trapframe->s11;
+
+        p->trapframe->epc = p->alarmHandler;
+      }
+    }
   } else {
     printf("usertrap(): unexpected scause %p pid=%d\n", r_scause(), p->pid);
     printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());

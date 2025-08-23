@@ -146,6 +146,11 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
+  // Labs: trap
+  p->maxTick = 0;
+  p->tickCnt = 0;
+  p->alarmHandler = 0;
+  
   return p;
 }
 
