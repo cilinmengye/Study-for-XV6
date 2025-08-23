@@ -118,14 +118,9 @@ uint64
 sys_sigreturn(void)
 {
   struct proc *p = myproc();
-
-  p->trapframe->epc = p->context.ra;
-  p->trapframe->s0 = p->context.s0; p->trapframe->s1 = p->context.s1;
-  p->trapframe->s2 = p->context.s2; p->trapframe->s3 = p->context.s3;
-  p->trapframe->s4 = p->context.s4; p->trapframe->s5 = p->context.s5;
-  p->trapframe->s6 = p->context.s6; p->trapframe->s7 = p->context.s7;
-  p->trapframe->s8 = p->context.s8; p->trapframe->s9 = p->context.s9;
-  p->trapframe->s10 = p->context.s10; p->trapframe->s11 = p->context.s11;
-
+  if (p->maxTick != 0 && p->tickCnt == p->maxTick) {
+    *(p->trapframe) = p->alarmContext;
+    p->tickCnt = 0;
+  }
   return 0;
 }
