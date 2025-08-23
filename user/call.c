@@ -12,6 +12,11 @@ int f(int x) {
 }
 
 void main(void) {
+	unsigned int i = 0x00646c72;
+	printf("H%s Wo%x\n", &i, 57616);
+
+  printf("x=%d y=%d\n", 3);
+
   printf("%d %d\n", f(8)+1, 13);
   exit(0);
 }
