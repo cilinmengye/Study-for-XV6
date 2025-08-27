@@ -343,6 +343,7 @@ typedef uint64 *pagetable_t; // 512 PTEs
 #define PTE_W (1L << 2)
 #define PTE_X (1L << 3)
 #define PTE_U (1L << 4) // user can access
+#define PTE_COW (1L << 8) // copy on write fork
 
 // shift a physical address to the right place for a PTE.
 #define PA2PTE(pa) ((((uint64)pa) >> 12) << 10)
@@ -361,3 +362,19 @@ typedef uint64 *pagetable_t; // 512 PTEs
 // Sv39, to avoid having to sign-extend virtual addresses
 // that have the high bit set.
 #define MAXVA (1L << (9 + 9 + 9 + 12 - 1))
+
+
+// Assert
+#define Assert(cond)  \
+  do {  \
+    if (!(cond)) {  \
+      printf("%s,%d,%s Assert failed: %s\t", __FILE__, __LINE__, __func__, #cond);  \
+      panic("Assert!"); \
+    } \
+  } while(0)
+
+// Log
+#define Log(sentence) \
+  do {  \
+    printf("%s,%d,%s Log %s\n", __FILE__, __LINE__, __func__, sentence);  \
+  } while(0)

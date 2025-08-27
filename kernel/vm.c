@@ -5,7 +5,8 @@
 #include "riscv.h"
 #include "defs.h"
 #include "fs.h"
-
+#include "spinlock.h"
+#include "proc.h"
 /*
  * the kernel's page table.
  */
@@ -170,7 +171,7 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
 void
 uvmunmap(pagetable_t pagetable, uint64 va, uint64 npages, int do_free)
 {
-  uint64 a;
+  uint64 a, pa;
   pte_t *pte;
 
   if((va % PGSIZE) != 0)
@@ -183,6 +184,9 @@ uvmunmap(pagetable_t pagetable, uint64 va, uint64 npages, int do_free)
       panic("uvmunmap: not mapped");
     if(PTE_FLAGS(*pte) == PTE_V)
       panic("uvmunmap: not a leaf");
+
+    pa = PTE2PA(*pte);
+    kcntSub(pa);
     if(do_free){
       uint64 pa = PTE2PA(*pte);
       kfree((void*)pa);
@@ -302,13 +306,50 @@ uvmfree(pagetable_t pagetable, uint64 sz)
 // physical memory.
 // returns 0 on success, -1 on failure.
 // frees any allocated pages on failure.
+// int
+// uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
+// {
+//   pte_t *pte;
+//   uint64 pa, i;
+//   uint flags;
+//   char *mem;
+
+//   for(i = 0; i < sz; i += PGSIZE){
+//     if((pte = walk(old, i, 0)) == 0)
+//       panic("uvmcopy: pte should exist");
+//     if((*pte & PTE_V) == 0)
+//       panic("uvmcopy: page not present");
+//     pa = PTE2PA(*pte);
+//     flags = PTE_FLAGS(*pte);
+//     if((mem = kalloc()) == 0)
+//       goto err;
+//     memmove(mem, (char*)pa, PGSIZE);
+//     if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0){
+//       kfree(mem);
+//       goto err;
+//     }
+//   }
+//   return 0;
+
+//  err:
+//   uvmunmap(new, 0, i / PGSIZE, 1);
+//   return -1;
+// }
+
+// Lab: Copy-on-Write Fork for xv6
+// Given a parent process's page table, copy
+// its memory into a child's page table.
+// Only copies the page table
+// Not the physical memory.
+// And Clear PTE_W in the PTE of both child and parent for pages that have PTE_W set.
+// returns 0 on success, -1 on failure.
+// frees any allocated pages on failure.
 int
 uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
 {
   pte_t *pte;
   uint64 pa, i;
   uint flags;
-  char *mem;
 
   for(i = 0; i < sz; i += PGSIZE){
     if((pte = walk(old, i, 0)) == 0)
@@ -317,19 +358,36 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
       panic("uvmcopy: page not present");
     pa = PTE2PA(*pte);
     flags = PTE_FLAGS(*pte);
-    if((mem = kalloc()) == 0)
-      goto err;
-    memmove(mem, (char*)pa, PGSIZE);
-    if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0){
-      kfree(mem);
-      goto err;
+    
+    // 下面注释掉的内容为分配user pages, 并将old user pages copy 到 new user pages
+    // if((mem = kalloc()) == 0)
+    //   goto err;
+    // memmove(mem, (char*)pa, PGSIZE);
+    
+    // 消除掉W标志, 同时标志下RSW，我这里设置为1
+    if (flags & PTE_W) {
+      flags &= (~PTE_W);
+      Assert((flags & PTE_W) == 0);
+      flags |=  PTE_COW;
+      Assert((flags & PTE_COW) == PTE_COW);
+      *pte  &= (~PTE_W);
+      Assert((*pte  & PTE_W) == 0);
+      *pte  |=  PTE_COW;
+      Assert((*pte  & PTE_COW) == PTE_COW);
     }
+
+    // mappages会自动地在页目录中创建需要的PTE
+    if(mappages(new, i, PGSIZE, pa, flags) != 0){
+      panic("uvmcopy: old copy page table fault");
+    }
+    // 因为child的fork所以增加
+    kcntAdd(pa);
   }
   return 0;
 
- err:
-  uvmunmap(new, 0, i / PGSIZE, 1);
-  return -1;
+//  err:
+//   uvmunmap(new, 0, i / PGSIZE, 1);
+//   return -1;
 }
 
 // mark a PTE invalid for user access.
@@ -348,10 +406,36 @@ uvmclear(pagetable_t pagetable, uint64 va)
 // Copy from kernel to user.
 // Copy len bytes from src to virtual address dstva in a given page table.
 // Return 0 on success, -1 on error.
+// int
+// copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
+// {
+//   uint64 n, va0, pa0;
+
+//   while(len > 0){
+//     va0 = PGROUNDDOWN(dstva);
+//     pa0 = walkaddr(pagetable, va0);
+//     if(pa0 == 0)
+//       return -1;
+//     n = PGSIZE - (dstva - va0);
+//     if(n > len)
+//       n = len;
+//     memmove((void *)(pa0 + (dstva - va0)), src, n);
+
+//     len -= n;
+//     src += n;
+//     dstva = va0 + PGSIZE;
+//   }
+//   return 0;
+// }
+
 int
 copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
 {
   uint64 n, va0, pa0;
+  pte_t *pte0;
+  uint flags;
+  char *mem = 0;
+  struct proc *p = myproc();
 
   while(len > 0){
     va0 = PGROUNDDOWN(dstva);
@@ -361,7 +445,42 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
     n = PGSIZE - (dstva - va0);
     if(n > len)
       n = len;
-    memmove((void *)(pa0 + (dstva - va0)), src, n);
+
+    pte0 = walk(pagetable, va0, 0);
+    flags = PTE_FLAGS(*pte0);
+
+    if (((flags & PTE_W) == 0) && ((flags & PTE_COW) == 0)) {
+      // 查看PTE上的权限，其真的是COW吗？不是kill掉进程
+      kill(p->pid);
+      //Assert(0);
+      return -1;
+    } else {
+      mem = 0;
+      if ((mem = kalloc()) == 0) {
+        // 不够内存了kill掉进程
+        kill(p->pid);
+        //Assert(0);
+        return -1;
+      } else {
+        // 分配新物理地址，将旧物理地址上的内容 copy到 新物理地址上
+        memmove(mem, (char*)pa0, PGSIZE);
+        // 更改相应权限PTE_W, 因为已经创建了新地址所以PTE_COW标志不需要了
+        // 为新物理地址映射新的PTE
+        // 为了避免报错mappages: remap，我要将*pte0上的PTE_V抹去
+        *pte0 &= (~PTE_V);
+        Assert((*pte0 & PTE_V) == 0);
+        flags = (flags | PTE_W) & (~PTE_COW);
+        Assert((flags & PTE_W) == PTE_W);
+        Assert((flags & PTE_COW) == 0);
+        mappages(pagetable, va0, PGSIZE, (uint64)mem, flags);
+        // 因为child的离去所以减少
+        kcntSub(pa0);
+        // 所以旧物理地址已经没用了，释放掉旧的物理地址
+        kfree((void*)pa0);
+      }
+    }
+    // 将kernel中的内容move到新的物理地址
+    memmove((void *)(mem + (dstva - va0)), src, n);
 
     len -= n;
     src += n;

@@ -65,6 +65,47 @@ usertrap(void)
     intr_on();
 
     syscall();
+  } else if(r_scause() == 15){
+    // Lab: Copy-on-Write Fork for xv6
+    // 现在我想知道导致出错的指令，其访问的是什么虚拟地址/物理地址
+    uint64 va = r_stval();
+    va = PGROUNDDOWN(va);
+    // 我只有知道其虚拟地址/物理地址才能将对应的page copy到新分配的地址，同时更改其PTE
+    // 通过walk将va-->PTE
+    pte_t *pte;
+    uint flags;
+
+    pte = walk(p->pagetable, va, 0);
+    flags = PTE_FLAGS(*pte);
+
+    if ((flags & PTE_COW) == 0) {
+      // 查看PTE上的权限，其真的是COW吗？不是kill掉进程
+      kill(p->pid); 
+    } else {
+      char *mem = 0;
+      if ((mem = kalloc()) == 0) {
+        // 不够内存了kill掉进程
+        kill(p->pid);
+      } else {
+        // 分配新物理地址，将旧物理地址上的内容 copy到 新物理地址上
+        uint64 old_pa = PTE2PA(*pte);
+        memmove(mem, (char*)old_pa, PGSIZE);
+        // 更改相应权限PTE_W
+        // 为新物理地址映射新的PTE
+        *pte &= (~PTE_V);
+        Assert((*pte & PTE_V) == 0);
+        flags = (flags | PTE_W) & (~PTE_COW);
+        Assert((flags & PTE_W) == PTE_W);
+        Assert((flags & PTE_COW) == 0);
+        mappages(p->pagetable, va, PGSIZE, (uint64)mem, flags);
+        // 目前为止我们已经更新了虚拟地址与新物理地址的关系
+        // 已经copy了旧物理地址上的内容到新物理地址
+        // 所以旧物理地址已经没用了，释放掉旧的物理地址
+        // 这里应该用uvmunmap
+        kcntSub(old_pa);
+        kfree((void*)old_pa);
+      }
+    }
   } else if((which_dev = devintr()) != 0){
     // ok
   } else {
