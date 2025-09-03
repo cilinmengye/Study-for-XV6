@@ -10,10 +10,29 @@
 #define STACK_SIZE  8192
 #define MAX_THREAD  4
 
+struct context {
+  uint64 ra;
+  uint64 sp;
+
+  // 被调用者保存寄存器
+  uint64 s0;
+  uint64 s1;
+  uint64 s2;
+  uint64 s3;
+  uint64 s4;
+  uint64 s5;
+  uint64 s6;
+  uint64 s7;
+  uint64 s8;
+  uint64 s9;
+  uint64 s10;
+  uint64 s11;
+};
 
 struct thread {
   char       stack[STACK_SIZE]; /* the thread's stack */
   int        state;             /* FREE, RUNNING, RUNNABLE */
+  struct context context;
 };
 struct thread all_thread[MAX_THREAD];
 struct thread *current_thread;
@@ -39,8 +58,8 @@ thread_schedule(void)
   /* Find another runnable thread. */
   next_thread = 0;
   t = current_thread + 1;
-  for(int i = 0; i < MAX_THREAD; i++){
-    if(t >= all_thread + MAX_THREAD)
+  for(int i = 0; i < MAX_THREAD; i++){  // 最外层循环为了遍历到所有线程
+    if(t >= all_thread + MAX_THREAD)    // 这里的判断实现了类似循环数组的感觉
       t = all_thread;
     if(t->state == RUNNABLE) {
       next_thread = t;
@@ -56,12 +75,26 @@ thread_schedule(void)
 
   if (current_thread != next_thread) {         /* switch threads?  */
     next_thread->state = RUNNING;
-    t = current_thread;
-    current_thread = next_thread;
+    t = current_thread;                 // 注意这里并不需要将current_thread->state设置成RUNNABLE:1) 这是主动调用thread_yield的线程在thread_yield做的事情 
+                                        // 2) 主线程all_thread[0]并不需要将state改为RUNNABLE
+    current_thread = next_thread;       
     /* YOUR CODE HERE
      * Invoke thread_switch to switch from t to next_thread:
      * thread_switch(??, ??);
      */
+    // thread_switch将当前被调用者保存寄存器保存到t->context上，同时还有ra和sp需要保存
+    // 因为在相同model下的线程切换涉及到栈的切换
+    // 这里可能会困惑，ra难道不是调用者保存寄存器吗？
+    // 是的
+    // 以线程A --> 线程B 和 函数A --> 函数B为例：
+    // 函数A --> 函数B，函数A作为函数B的调用者，有责任保存调用函数A的函数的ra, 因为jalr到函数B, jalr指令会写ra
+    // 函数B不会再调用其他函数，所以函数B中可以不用再保存函数A的ra
+    // 线程A --> 线程B，需要调用thread_switch, 线程A的函数thread_schedule会保存调用函数thread_schedule的函数的ra
+    // 因为在thread_switch函数中会切换到线程B的状态，线程B执行必然会使用到ra,可以把这个过程想象成调用了个函数B
+    // 所以可以理解为thread_switch函数作为调用者保存了线程A的函数thread_schedule的ra
+    // 具体我们等下可以看下汇编代码
+    // 将current_thread->context上的内容恢复上当前寄存器上
+    thread_switch((uint64)&t->context, (uint64)&current_thread->context);
   } else
     next_thread = 0;
 }
@@ -76,6 +109,8 @@ thread_create(void (*func)())
   }
   t->state = RUNNABLE;
   // YOUR CODE HERE
+  t->context.ra = (uint64)func;
+  t->context.sp = (uint64)((uint64)t->stack + STACK_SIZE); 
 }
 
 void 
@@ -97,6 +132,8 @@ thread_a(void)
   while(b_started == 0 || c_started == 0)
     thread_yield();
   
+  //printf("thread_a started\n");
+
   for (i = 0; i < 100; i++) {
     printf("thread_a %d\n", i);
     a_n += 1;
@@ -116,6 +153,8 @@ thread_b(void)
   b_started = 1;
   while(a_started == 0 || c_started == 0)
     thread_yield();
+
+  //printf("thread_b started\n");
   
   for (i = 0; i < 100; i++) {
     printf("thread_b %d\n", i);
@@ -136,6 +175,8 @@ thread_c(void)
   c_started = 1;
   while(a_started == 0 || b_started == 0)
     thread_yield();
+
+  //printf("thread_c started\n");
   
   for (i = 0; i < 100; i++) {
     printf("thread_c %d\n", i);
